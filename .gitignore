@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.pdb
+*.log
+.env
+.env.*
+Directory.Build.props
+Directory.Build.targets
+/dist/
+/BepInEx/
+/SPT_Runtime/
+/GameAssembly.dll
+/global-metadata.dat
