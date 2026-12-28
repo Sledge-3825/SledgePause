@@ -1,5 +1,13 @@
 # Changes
 
+## 0.9.13
+- Fix day/night time jumping forward after a pause by holding raid/sky world-time calculations and rebasing their real-time origins before resume.
+- Preserve the existing time factors and calendar configuration.
+- Add clock capture and resume-drift logging.
+- User reported visual success; retained log shows completed pauses of 15,993.70 and 30.90 seconds, world-time progression between pauses, and no Error/Fatal entries.
+- Existing native physics inlining warnings remain; broader regression testing is limited.
+- Thanks to Dukekr for reporting the day/night issue.
+
 ## 0.9.12
 - Gate detailed Info logs and grenade sampling behind Enable diagnostics.
 - Preserve normal pause/resume, refusal, error and developer-action feedback.
@@ -15,3 +23,4 @@
 Earlier previews added clocks, health/effect guards, AI/simulation freeze,
 door coroutine handling, search/ammo cancellation, UI blocking, examination
 pending mode, configurable keybinding and disabled-by-default test controls.
+

@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GameDir Condition="'$(GameDir)' == ''">$(SPT_GAME_DIR)</GameDir>
-    <Version>0.9.12</Version>
+    <Version>0.9.13</Version>
     <Deterministic>true</Deterministic>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>

@@ -16,7 +16,96 @@ using NativeNullableDate = Il2CppSystem.Nullable<Il2CppSystem.DateTime>;
 
 namespace SledgePause;
 
-[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.12")]
+// GameDateTime.Calculate uses realtimeSinceStartup, not Unity's scaled time.
+// Shift its original anchor, rather than changing the time factor or rebuilding
+// the date, so resume preserves the existing calendar and clock configuration.
+internal static class WorldTimePause
+{
+    private sealed record Clock(GameDateTime Source, float Anchor, float CapturedAt, NativeDate Date);
+    private static readonly Dictionary<IntPtr, Clock> clocks = new();
+
+    internal static bool Capture()
+    {
+        clocks.Clear();
+        var worldClock = UnityEngine.Object.FindObjectOfType<GameWorld>()?.GameDateTime;
+        if (worldClock == null)
+        {
+            Plugin.Diagnostics.LogWarning("[WorldTime] Pause refused: raid world clock unavailable.");
+            return false;
+        }
+        Add(worldClock);
+        foreach (var skyTime in UnityEngine.Object.FindObjectsOfType<TOD_Time>(true))
+            if (skyTime.GameDateTime != null) Add(skyTime.GameDateTime);
+        Plugin.Diagnostics.LogInfo($"[WorldTime] Captured {clocks.Count} raid/sky clock(s); date={worldClock.Calculate().ToString("O")}.");
+        return true;
+    }
+
+    private static void Add(GameDateTime source)
+    {
+        if (clocks.ContainsKey(source.Pointer)) return;
+        var capturedAt = Time.realtimeSinceStartup;
+        var date = source.Calculate();
+        clocks.Add(source.Pointer, new Clock(source, source._realtimeSinceStartup, capturedAt, date));
+    }
+
+    internal static void Hold()
+    {
+        var now = Time.realtimeSinceStartup;
+        foreach (var saved in clocks.Values)
+            saved.Source._realtimeSinceStartup = saved.Anchor + (now - saved.CapturedAt);
+    }
+
+    internal static bool TryGetDate(GameDateTime source, out NativeDate date)
+    {
+        if (RaidProbe.IsPaused && clocks.TryGetValue(source.Pointer, out var saved))
+        {
+            date = saved.Date;
+            return true;
+        }
+        date = default;
+        return false;
+    }
+
+    internal static void Release()
+    {
+        try
+        {
+            // Do this before IsPaused is cleared or any native simulation resumes.
+            Hold();
+            if (clocks.Count > 0) Plugin.Diagnostics.LogInfo($"[WorldTime] Rebased {clocks.Count} clock(s); paused wall time excluded.");
+        }
+        catch (Exception ex) { Plugin.Diagnostics.LogError($"[WorldTime] Restore failed: {ex}"); }
+        finally
+        {
+            var captured = clocks.Values.ToArray();
+            clocks.Clear();
+            foreach (var saved in captured)
+            {
+                try
+                {
+                    var resumed = saved.Source.Calculate();
+                    var drift = (resumed.Ticks - saved.Date.Ticks) / 10000000d;
+                    Plugin.Diagnostics.LogInfo($"[WorldTime] Resume date={resumed.ToString("O")}; drift={drift:F3} game seconds.");
+                }
+                catch (Exception ex) { Plugin.Diagnostics.LogWarning($"[WorldTime] Resume date unavailable: {ex.Message}"); }
+            }
+        }
+    }
+}
+
+[HarmonyPatch(typeof(GameDateTime), nameof(GameDateTime.Calculate))]
+internal static class WorldTimeCalculatePausePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(GameDateTime __instance, ref NativeDate __result)
+    {
+        if (!WorldTimePause.TryGetDate(__instance, out var date)) return true;
+        __result = date;
+        return false;
+    }
+}
+
+[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.13")]
 [BepInDependency("com.sptushonka.core")]
 public sealed class Plugin : BasePlugin
 {
@@ -32,7 +121,7 @@ public sealed class Plugin : BasePlugin
         EnableTestShortcuts = Config.Bind("Development", "Enable test shortcuts", false, "TEST PROFILES ONLY: Left Ctrl+Left Alt+F6 healing, F7 bleeding, F8 shorten raid. Disabled by default.");
         new Harmony("com.sledge.pause").PatchAll();
         RaidProbe.Active = AddComponent<RaidProbe>();
-        Log.LogInfo($"Sledge Pause 0.9.12 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
+        Log.LogInfo($"Sledge Pause 0.9.13 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
     }
 }
 
@@ -87,7 +176,7 @@ public sealed class RaidProbe : MonoBehaviour
         catch (Exception ex)
         {
             // Restore simulation even if reading or shifting the native clock fails.
-            if (paused) { RestoreThrowables(); RestoreSimulationAverage(); Time.timeScale = previousScale; paused = false; IsPaused = false; pauseWatch.Stop(); }
+            if (paused) { WorldTimePause.Release(); RestoreThrowables(); RestoreSimulationAverage(); Time.timeScale = previousScale; paused = false; IsPaused = false; pauseWatch.Stop(); }
             Plugin.Diagnostics.LogError($"[Pause] Failed; simulation restored: {ex}");
         }
     }
@@ -154,6 +243,7 @@ public sealed class RaidProbe : MonoBehaviour
         inventory.StopProcesses();
         if (Plugin.EnableDiagnostics.Value) Plugin.Diagnostics.LogInfo("[AmmoPause] Requested cancellation of local inventory processes before pause; restart packing/unpacking after resume.");
         Probe();
+        if (!WorldTimePause.Capture()) return;
         pauseWatch.Restart();
         paused = true; IsPaused = true;
         Time.timeScale = 0;
@@ -275,6 +365,7 @@ public sealed class RaidProbe : MonoBehaviour
 
     private void ShiftClock()
     {
+        WorldTimePause.Hold();
         if (timer == null || start == null || escape == null) throw new InvalidOperationException("Pause clock unavailable");
         var ticks = pauseWatch.Elapsed.Ticks;
         timer._start = new NativeNullableDate(start.Value.AddTicks(ticks));
@@ -290,6 +381,7 @@ public sealed class RaidProbe : MonoBehaviour
         try { if (game != null && game.InRaid) ShiftClock(); }
         finally
         {
+            WorldTimePause.Release();
             RestoreThrowables();
             RestoreSimulationAverage();
             Time.timeScale = previousScale;

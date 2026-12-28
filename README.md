@@ -1,4 +1,4 @@
-# Sledge Pause 0.9.12 — Preview
+# Sledge Pause 0.9.13 — Preview
 
 A local solo pause plugin for **SPT 5.0.0 / EFT 1.3.5.1.48982**.
 Other game versions and multiplayer/Fika are unsupported. Never install into
@@ -6,7 +6,7 @@ retail Tarkov. Keep profile backups while testing this preview.
 
 ## Install or update
 
-1. Download `SledgePause-0.9.12-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
+1. Download `SledgePause-0.9.13-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
 2. Merge the package's `BepInEx` folder into the SPT game folder.
 3. Replace `BepInEx/plugins/SledgePause/SledgePause.dll` when prompted.
 4. Keep only one installed copy. Source code is available in this repository; the install ZIP contains the plugin and documentation.
@@ -49,7 +49,7 @@ bleed, and F8 shortens the current raid to about 90 seconds. These change gamepl
 
 The plugin combines simulation-time control, health/effect guards, inventory
 process cancellation, UI input blocking, door/throwable guards and raid-clock
-compensation. It protects Tarkov's separate physics-time moving average so
+compensation. Version 0.9.13 also holds raid/sky world time and excludes paused wall time on resume, fixing day/night catch-up. It protects Tarkov's separate physics-time moving average so
 throwables can resume normal flight. See TESTING.md for the evidence and limits.
 
 ## Known limitations
@@ -93,4 +93,5 @@ Licensed under the [MIT License](LICENSE). This covers the original mod code, no
 ## Bug reports
 
 Open an issue with your game/mod versions, map, reproduction steps, expected/actual behaviour and relevant log excerpts. Review logs for personal details before sharing. Do not upload profiles, credentials or game binaries.
+
 

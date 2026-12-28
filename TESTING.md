@@ -33,3 +33,13 @@ exhaustive automated test suite or an AFK-safety guarantee.
 Runtime inlining warnings remain distinct from compiler warnings. They are
 acknowledged in README.md and deliberately not suppressed.
 
+
+## 0.9.13 world-time regression
+- User reported that the lighting fix appeared to work.
+- Retained local log loads 0.9.13 and captures one distinct raid/sky clock.
+- Completed pause/resume cycles: 15,993.70 seconds (about 4h26m34s) and 30.90 seconds.
+- Internal capture-to-resume drift: 0.000 and 0.007 game seconds. Capture log timestamps are emitted slightly after the internal snapshot, so they differ by less than a game second from resume timestamps.
+- World date advanced between pauses; no Error/Fatal log entries in that session.
+- A third pause was entered before session end, with no recorded resume. This is not evidence of quit-cleanup success.
+- Existing native physics inlining warnings remain. A separate-raid lifecycle check and exhaustive gameplay/mod compatibility regressions were not performed for this change.
+
