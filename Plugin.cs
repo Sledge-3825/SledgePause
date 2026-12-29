@@ -16,6 +16,137 @@ using NativeNullableDate = Il2CppSystem.Nullable<Il2CppSystem.DateTime>;
 
 namespace SledgePause;
 
+// The airdrop scheduler uses Timer.Time (realtimeSinceStartup), independently
+// of Unity timeScale. Use that timer's native pause/resume API so its existing
+// random/flare deadlines retain their remaining duration, not a fresh schedule.
+internal static class AirdropPause
+{
+    internal static EFT.Airdrop.ServerAirdropManager? GetLocalScheduler(EFT.SynchronizableObjects.SynchronizableObjectLogicProcessor? processor) =>
+        processor?.TryCast<EFT.SynchronizableObjects.ClientSynchronizableObjectLogicProcessor>()?.ServerAirdropManager
+        ?? processor?.AirdropManager?.TryCast<EFT.Airdrop.ServerAirdropManager>();
+
+    private sealed record HeldTimer(EFT.Airdrop.AirdropManager Manager, global::Timer Clock, float Elapsed);
+    private static readonly Dictionary<IntPtr, HeldTimer> held = new();
+    private static long schedulerUpdates;
+    private static long planeUpdates;
+    private static long crateUpdates;
+
+    internal static void Capture()
+    {
+        held.Clear();
+        schedulerUpdates = planeUpdates = crateUpdates = 0;
+        try
+        {
+            var processor = UnityEngine.Object.FindObjectOfType<GameWorld>()?.SynchronizableObjectLogicProcessor;
+            var manager = processor?.AirdropManager;
+            if (manager != null) HoldTimer(manager);
+            var scheduler = GetLocalScheduler(processor);
+            if (scheduler != null) HoldTimer(scheduler);
+            Plugin.Diagnostics.LogInfo($"[AirdropPause] Captured {held.Count} running scheduler timer(s).");
+        }
+        catch
+        {
+            // Capture runs before IsPaused is set; roll back any timer already
+            // paused if a later capture step fails.
+            Release();
+            throw;
+        }
+    }
+
+    internal static void HoldTimer(EFT.Airdrop.AirdropManager manager)
+    {
+        var clock = manager._spawnAirdropTimer;
+        // Do not resume a timer that was stopped or paused by someone else.
+        if (clock == null || held.ContainsKey(clock.Pointer) || !clock.IsStarted || clock.IsPaused) return;
+        var elapsed = clock.Time;
+        held.Add(clock.Pointer, new HeldTimer(manager, clock, elapsed));
+        clock.SetPause(true);
+    }
+
+    internal static bool Scheduler(EFT.Airdrop.AirdropManager manager)
+    {
+        if (!RaidProbe.IsPaused) return true;
+        // Also catch a manager/timer initialized after the pause began.
+        HoldTimer(manager);
+        schedulerUpdates++;
+        return false;
+    }
+
+    internal static bool Plane()
+    {
+        if (!RaidProbe.IsPaused) return true;
+        planeUpdates++;
+        return false;
+    }
+
+    internal static bool Crate()
+    {
+        if (!RaidProbe.IsPaused) return true;
+        crateUpdates++;
+        return false;
+    }
+
+    internal static void Release()
+    {
+        foreach (var saved in held.Values)
+        {
+            try
+            {
+                // The timer belongs to this manager. Avoid restarting a timer
+                // that was stopped/replaced while leaving the raid.
+                var current = saved.Manager._spawnAirdropTimer;
+                if (current == null || current.Pointer != saved.Clock.Pointer || !current.IsStarted || !current.IsPaused) continue;
+                var frozen = current.Time;
+                current.SetPause(false);
+                Plugin.Diagnostics.LogInfo($"[AirdropPause] Scheduler resumed: captured={saved.Elapsed:F3}s, held={frozen:F3}s, resumed={current.Time:F3}s.");
+            }
+            catch (Exception ex) { Plugin.Diagnostics.LogError($"[AirdropPause] Timer restore failed: {ex}"); }
+        }
+        held.Clear();
+        Plugin.Diagnostics.LogInfo($"[AirdropPause] Blocked updates: scheduler={schedulerUpdates}, plane={planeUpdates}, crate={crateUpdates}.");
+    }
+}
+
+[HarmonyPatch(typeof(EFT.Airdrop.ServerAirdropManager), nameof(EFT.Airdrop.ServerAirdropManager.ManualUpdate))]
+internal static class AirdropServerSchedulerPausePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(EFT.Airdrop.ServerAirdropManager __instance) => AirdropPause.Scheduler(__instance);
+}
+
+[HarmonyPatch(typeof(EFT.Airdrop.ClientAirdropManager), nameof(EFT.Airdrop.ClientAirdropManager.ManualUpdate))]
+internal static class AirdropClientSchedulerPausePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(EFT.Airdrop.ClientAirdropManager __instance) => AirdropPause.Scheduler(__instance);
+}
+
+// Offline client update methods contain native copies of server motion logic;
+// both paths are guarded so inlining cannot bypass a server-only motion guard.
+[HarmonyPatch]
+internal static class AirdropPlanePausePatch
+{
+    private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+    {
+        yield return AccessTools.DeclaredMethod(typeof(EFT.Airdrop.ServerPlane), "ManualUpdate");
+        yield return AccessTools.DeclaredMethod(typeof(EFT.Airdrop.ClientAirPlane), "ManualUpdate");
+    }
+    [HarmonyPrefix]
+    private static bool Prefix() => AirdropPause.Plane();
+}
+
+[HarmonyPatch]
+internal static class AirdropCratePausePatch
+{
+    private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+    {
+        yield return AccessTools.DeclaredMethod(typeof(EFT.Airdrop.ServerAirDrop), "ManualUpdate");
+        yield return AccessTools.DeclaredMethod(typeof(EFT.Airdrop.ClientAirDrop), "ManualUpdate");
+    }
+    [HarmonyPrefix]
+    private static bool Prefix() => AirdropPause.Crate();
+}
+
 // GameDateTime.Calculate uses realtimeSinceStartup, not Unity's scaled time.
 // Shift its original anchor, rather than changing the time factor or rebuilding
 // the date, so resume preserves the existing calendar and clock configuration.
@@ -105,7 +236,7 @@ internal static class WorldTimeCalculatePausePatch
     }
 }
 
-[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.13")]
+[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.17")]
 [BepInDependency("com.sptushonka.core")]
 public sealed class Plugin : BasePlugin
 {
@@ -113,15 +244,17 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<KeyCode> PauseKey = null!;
     internal static ConfigEntry<bool> EnableDiagnostics = null!;
     internal static ConfigEntry<bool> EnableTestShortcuts = null!;
+    internal static ConfigEntry<bool> EnableAirdropTest = null!;
     public override void Load()
     {
         Diagnostics = Log;
         PauseKey = Config.Bind("Controls", "Pause key", KeyCode.F9, "Toggle pause during a local solo raid.");
         EnableDiagnostics = Config.Bind("Development", "Enable diagnostics", false, "Enable F10 snapshots and detailed health/effect logs.");
         EnableTestShortcuts = Config.Bind("Development", "Enable test shortcuts", false, "TEST PROFILES ONLY: Left Ctrl+Left Alt+F6 healing, F7 bleeding, F8 shorten raid. Disabled by default.");
+        EnableAirdropTest = Config.Bind("Development", "Enable airdrop test shortcut", false, "TEST PROFILES ONLY: Left Ctrl+Left Alt+F5 requests one airdrop via the native flare handler, without consuming a flare. One request per raid. Disabled by default.");
         new Harmony("com.sledge.pause").PatchAll();
         RaidProbe.Active = AddComponent<RaidProbe>();
-        Log.LogInfo($"Sledge Pause 0.9.13 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
+        Log.LogInfo($"Sledge Pause 0.9.17 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
     }
 }
 
@@ -143,6 +276,9 @@ public sealed class RaidProbe : MonoBehaviour
     private bool pausePending;
     private readonly HashSet<IntPtr> bleedTestWorlds = new();
     private readonly HashSet<IntPtr> healTestWorlds = new();
+    private readonly HashSet<IntPtr> airdropTestWorlds = new();
+    private string airdropTestNotice = "";
+    private float airdropTestNoticeUntil;
     internal static bool IsPaused { get; private set; }
     private readonly List<(TimerPanel panel, NativeDate deadline)> displays = new();
     public RaidProbe(IntPtr pointer) : base(pointer) { }
@@ -164,6 +300,7 @@ public sealed class RaidProbe : MonoBehaviour
                 else
                     ShiftClock();
             }
+            if (Plugin.EnableAirdropTest.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F5)) RequestTestAirdrop();
             if (Plugin.EnableTestShortcuts.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F8)) ShortenTestRaid();
             if (Plugin.EnableTestShortcuts.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F7)) ApplyTestBleed();
             if (Plugin.EnableTestShortcuts.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F6)) ApplyTestHealing();
@@ -176,7 +313,7 @@ public sealed class RaidProbe : MonoBehaviour
         catch (Exception ex)
         {
             // Restore simulation even if reading or shifting the native clock fails.
-            if (paused) { WorldTimePause.Release(); RestoreThrowables(); RestoreSimulationAverage(); Time.timeScale = previousScale; paused = false; IsPaused = false; pauseWatch.Stop(); }
+            if (paused) { AirdropPause.Release(); WorldTimePause.Release(); RestoreThrowables(); RestoreSimulationAverage(); Time.timeScale = previousScale; paused = false; IsPaused = false; pauseWatch.Stop(); }
             Plugin.Diagnostics.LogError($"[Pause] Failed; simulation restored: {ex}");
         }
     }
@@ -244,6 +381,7 @@ public sealed class RaidProbe : MonoBehaviour
         if (Plugin.EnableDiagnostics.Value) Plugin.Diagnostics.LogInfo("[AmmoPause] Requested cancellation of local inventory processes before pause; restart packing/unpacking after resume.");
         Probe();
         if (!WorldTimePause.Capture()) return;
+        AirdropPause.Capture();
         pauseWatch.Restart();
         paused = true; IsPaused = true;
         Time.timeScale = 0;
@@ -381,7 +519,7 @@ public sealed class RaidProbe : MonoBehaviour
         try { if (game != null && game.InRaid) ShiftClock(); }
         finally
         {
-            WorldTimePause.Release();
+            AirdropPause.Release(); WorldTimePause.Release();
             RestoreThrowables();
             RestoreSimulationAverage();
             Time.timeScale = previousScale;
@@ -468,6 +606,51 @@ public sealed class RaidProbe : MonoBehaviour
         Probe();
     }
 
+    private void AirdropNotice(string message)
+    {
+        airdropTestNotice = message;
+        airdropTestNoticeUntil = Time.realtimeSinceStartup + 8f;
+        Plugin.Diagnostics.LogInfo($"[AirdropTest] {message}");
+    }
+
+    private void RequestTestAirdrop()
+    {
+        var current = UnityEngine.Object.FindObjectOfType<AbstractGame>();
+        var world = UnityEngine.Object.FindObjectOfType<GameWorld>();
+        if (paused || pausePending || current == null || !current.InRaid || current.Status.ToString() != "Started" || current.TryCast<LocalGame>() == null || world?.MainPlayer == null)
+        {
+            AirdropNotice("Requires a running, unpaused local solo raid.");
+            return;
+        }
+        var processor = world.SynchronizableObjectLogicProcessor;
+        var baseManager = processor?.AirdropManager;
+        var manager = AirdropPause.GetLocalScheduler(processor);
+        Plugin.Diagnostics.LogInfo($"[AirdropTest] Readiness: world={world.GetIl2CppType().FullName}, processor={(processor == null ? "null" : processor.GetIl2CppType().FullName)}, manager={(baseManager == null ? "null" : baseManager.GetIl2CppType().FullName)}, clientInitialized={baseManager?.IsInited}, localServerPresent={manager != null}, serverInitialized={manager?.IsInited}, enabled={manager?._airdropsEnabled}, serverTimerPresent={manager?._spawnAirdropTimer != null}, serverTimerStarted={manager?._spawnAirdropTimer?.IsStarted}, serverTimerPaused={manager?._spawnAirdropTimer?.IsPaused}.");
+        if (processor == null) { AirdropNotice("Sync processor unavailable. Diagnostic logged; this does not prove the map is unsupported."); return; }
+        if (baseManager == null) { AirdropNotice("Airdrop manager unavailable. Diagnostic logged; no request sent."); return; }
+        if (manager == null) { AirdropNotice("Local server airdrop scheduler unavailable. Type logged; no request sent."); return; }
+        if (!manager.IsInited) { AirdropNotice("Airdrop manager exists but is not initialized. No request sent."); return; }
+        if (!manager._airdropsEnabled) { AirdropNotice("Native manager reports airdrops disabled for this raid. No request sent."); return; }
+        if (manager._spawnAirdropTimer == null || !manager._spawnAirdropTimer.IsStarted) { AirdropNotice("Airdrop scheduler timer is missing or stopped. No request sent."); return; }
+        if (airdropTestWorlds.Contains(world.Pointer))
+        {
+            AirdropNotice("Test request already used this raid; start another raid to repeat.");
+            return;
+        }
+        if (manager._projectileSuccessPositions == null || manager._projectileSuccessPositions.Count > 0)
+        {
+            AirdropNotice("A flare request is already queued, or the request list is unavailable.");
+            return;
+        }
+        // Use the same queued request path as an accepted flare. Do not spawn
+        // the plane directly: the scheduler under test must service the request.
+        airdropTestWorlds.Add(world.Pointer);
+        manager.FlareSuccessEventHandler(world.MainPlayer.Profile.Id, world.MainPlayer.Position, null);
+        var queued = manager._projectileSuccessPositions.Count;
+        Plugin.Diagnostics.LogInfo($"[AirdropTest] Native request returned; queued={queued}, clock={manager._spawnAirdropTimer.Time:F3}s, nextSpawn={manager._nextSpawnAirdropTime:F3}s, flareDeadline={manager._nextAirdropTimeByFlare:F3}s.");
+        AirdropNotice(queued > 0 ? "Airdrop request queued. Press F9 to test the pending drop." : "Handler returned without a queued request. Check LogOutput.log.");
+    }
+
     private void ShortenTestRaid()
     {
         if (paused) return;
@@ -532,6 +715,16 @@ public sealed class RaidProbe : MonoBehaviour
     public void OnGUI()
     {
         if (overlayFailed) return;
+        if (Time.realtimeSinceStartup < airdropTestNoticeUntil)
+        {
+            try { GUI.Box(new Rect((Screen.width - 650) / 2f, 125, 650, 55), airdropTestNotice); }
+            catch (Exception ex)
+            {
+                overlayFailed = true;
+                Plugin.Diagnostics.LogError($"[Overlay] Test notice disabled: {ex}");
+                return;
+            }
+        }
         if (pausePending)
         {
             GUI.Box(new Rect((Screen.width - 420) / 2f, 35, 420, 80), $"PAUSE PENDING — finishing examination\nGameplay is still running\n{Plugin.PauseKey.Value} to cancel");
@@ -771,4 +964,9 @@ internal static class PhysicsSimulationPausePatch
         return false;
     }
 }
+
+
+
+
+
 

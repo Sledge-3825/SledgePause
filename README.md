@@ -1,12 +1,12 @@
 # Sledge Pause 0.9.13 — Preview
 
-A local solo pause plugin for **SPT 5.0.0 / EFT 1.3.5.1.48982**.
+A local solo pause plugin for **SPT 5.0.1 / EFT 1.3.5.1.48982** (current release tested on SPT 5.0.1; earlier releases tested on 5.0.0).
 Other game versions and multiplayer/Fika are unsupported. Never install into
 retail Tarkov. Keep profile backups while testing this preview.
 
 ## Install or update
 
-1. Download `SledgePause-0.9.13-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
+1. Download `SledgePause-0.9.17-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
 2. Merge the package's `BepInEx` folder into the SPT game folder.
 3. Replace `BepInEx/plugins/SledgePause/SledgePause.dll` when prompted.
 4. Keep only one installed copy. Source code is available in this repository; the install ZIP contains the plugin and documentation.
@@ -29,7 +29,7 @@ written to `BepInEx/LogOutput.log`. Check the banner before stepping away.
 
 ## Settings
 
-SPT's configuration manager normally opens with F1. Alternatively, edit
+Open SPT's configuration manager with its configured key (F12 on the test installation; the manager default is F1). Alternatively, edit
 `BepInEx/config/com.sledge.pause.cfg` with the game closed.
 
 | Section | Setting | Default |
@@ -37,13 +37,14 @@ SPT's configuration manager normally opens with F1. Alternatively, edit
 | Controls | Pause key | F9 |
 | Development | Enable diagnostics | false |
 | Development | Enable test shortcuts | false |
+| Development | Enable airdrop test shortcut | false |
 
 Diagnostics enables F10 snapshots and detailed grenade, physics and effect
 readings. Normal logging keeps pause/resume, warnings and errors.
 
 Keep test shortcuts OFF outside disposable test profiles. When explicitly
 enabled, Left Ctrl + Left Alt + F6 requests timed healing, F7 applies a light
-bleed, and F8 shortens the current raid to about 90 seconds. These change gameplay.
+bleed, and F8 shortens the current raid to about 90 seconds. A separate airdrop test option enables Left Ctrl + Left Alt + F5 to request one real airdrop per raid without consuming a flare. It uses the accepted-flare scheduler path; it does not add an inventory item. These change gameplay and are disabled by default.
 
 ## What pauses
 
@@ -52,8 +53,12 @@ process cancellation, UI input blocking, door/throwable guards and raid-clock
 compensation. Version 0.9.13 also holds raid/sky world time and excludes paused wall time on resume, fixing day/night catch-up. It protects Tarkov's separate physics-time moving average so
 throwables can resume normal flight. See TESTING.md for the evidence and limits.
 
+Version 0.9.17 also pauses the local airdrop scheduling timer and guards plane/crate updates. Pending-drop, in-flight plane and descending-crate tests passed on the test installation, and the landed crate remained searchable after resume.
+
 ## Known limitations
 
+- PC sleep/wake: short tests passed, including a pause longer than a shortened raid's remaining time. A user's repeated-sleep/roughly-two-hour MIA report has not been reproduced or resolved. Do not treat these tests as a guarantee for every sleep/hibernate/power configuration.
+- One weapon UtilityOperationEvent error occurred in the airdrop test session; its relationship to pause is unconfirmed.
 - Post-raid/event timestamps can include paused wall time and are unadjusted.
 - Examination completes before pause begins; it is not suspended midway.
 - Searches and packing/unpacking require manual restart.
@@ -93,5 +98,6 @@ Licensed under the [MIT License](LICENSE). This covers the original mod code, no
 ## Bug reports
 
 Open an issue with your game/mod versions, map, reproduction steps, expected/actual behaviour and relevant log excerpts. Review logs for personal details before sharing. Do not upload profiles, credentials or game binaries.
+
 
 

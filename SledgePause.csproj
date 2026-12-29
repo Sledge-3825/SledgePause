@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GameDir Condition="'$(GameDir)' == ''">$(SPT_GAME_DIR)</GameDir>
-    <Version>0.9.13</Version>
+    <Version>0.9.17</Version>
     <Deterministic>true</Deterministic>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
@@ -29,3 +29,7 @@
     <Error Condition="'$(GameDir)' == '' Or !Exists('$(GameDir)\BepInEx\interop\Assembly-CSharp.dll')" Text="Set GameDir to an initialized SPT 5.0.0 installation, or set SPT_GAME_DIR." />
   </Target>
 </Project>
+
+
+
+

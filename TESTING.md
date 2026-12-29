@@ -43,3 +43,21 @@ acknowledged in README.md and deliberately not suppressed.
 - A third pause was entered before session end, with no recorded resume. This is not evidence of quit-cleanup success.
 - Existing native physics inlining warnings remain. A separate-raid lifecycle check and exhaustive gameplay/mod compatibility regressions were not performed for this change.
 
+
+## 0.9.17 airdrop regression (SPT 5.0.1)
+- User reported pending airdrop, plane-in-flight and crate-descent pause/resume tests passed, repeatedly; landed crate remained searchable.
+- Test helper queued one request through the native accepted-flare handler (not a real inventory flare/projectile activation).
+- Log confirms separate client and local server managers; local scheduler enabled, initialized and running.
+- Five completed pause/resume durations: 155.78, 19.57, 33.45, 1.15 and 31.29 seconds.
+- Scheduler captured/held/resumed: 37.929/37.929/37.929, 84.056/84.056/84.056, 102.047/102.047/102.047, 105.919/105.919/105.920 and 112.424/112.424/112.424 seconds.
+- Guard counts show pending scheduler updates blocked, then plane updates blocked, then plane and crate updates blocked together.
+- No airdrop-specific Error entries or airdrop inlining warnings in the inspected session. Existing physics inlining warnings remain.
+- One Unity UtilityOperationEvent error for an MR-153 occurred during pause. Cause/relationship to this mod is unconfirmed; do not describe this session as error-free.
+- Natural random-drop and real inventory red-flare activation were not separately verified in this change; neither were all maps, asynchronous spawn-completion timing, existing audio/particles, or every lifecycle scenario.
+
+## 0.9.17 reported Windows sleep/wake tests
+- User followed a short sleep/wake test and reported the displayed countdown held and normal active gameplay after resume, with no immediate MIA.
+- Log records a 417.27-second total pause with unchanged scheduler timer and zero internal world-time drift. Total pause duration includes time awake around sleep; logs do not measure sleep duration separately.
+- Accelerated expiry test: helper shortened the raid to about 90 seconds, then the pause lasted 465.36 seconds. User reported normal behavior on resume. No Error/Fatal entries in that session.
+- These are limited, user-reported sleep tests supported by pause logs, not a complete operating-system power-state trace. Repeated sleep/wake over roughly two hours, hibernation, other hardware and server-disconnect cases remain unverified.
+- No sleep-specific code change was made. The original community MIA report was not reproduced and remains unresolved.

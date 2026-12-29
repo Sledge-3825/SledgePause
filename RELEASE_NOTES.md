@@ -1,17 +1,19 @@
-# Sledge Pause 0.9.13 Preview
+# Sledge Pause 0.9.17 Preview — Airdrop fix
 
-Fixes the reported day/night cycle jump after resuming a paused solo raid.
+Fixes airdrop scheduling and plane/crate movement continuing during pause. The local airdrop timer now pauses without discarding its pending deadlines; both client and local server motion paths are guarded.
 
-The mod now holds the raid/sky world-time clocks while paused and excludes the paused interval before resuming. Existing time factors and calendar settings are preserved.
+Tested on **SPT 5.0.1 / EFT 1.3.5.1.48982**. Pending-drop, plane-in-flight and descending-crate tests passed across repeated pauses, and the landed crate remained searchable. Thanks to **richard_blonski** for reporting the issue.
 
-Thanks to Dukekr for reporting the issue. Sledge reported visual success; the retained test log includes a 4h26m pause and a second 31-second pause, with near-zero measured world-time drift and normal time progression between pauses. No Error/Fatal entries appeared in that session. Existing native physics inlining warnings remain documented.
+Short Windows sleep/wake tests also passed, including pausing beyond a shortened raid deadline. **The original repeated-sleep/roughly-two-hour MIA report remains unresolved; this release does not claim a sleep-specific fix.**
 
 ## Install/update
 1. Close SPT.
-2. Download **SledgePause-0.9.13-preview.zip** below.
-3. Merge its **BepInEx** folder into your SPT installation and replace the old DLL.
-4. Keep only one installed copy. Press **F9** in a local solo raid to pause/resume.
+2. Download **SledgePause-0.9.17-preview.zip** below (not GitHub's automatic source archives).
+3. Merge **BepInEx** into your SPT folder and replace the old DLL. Keep one installed copy.
+4. Press **F9** in a running local solo raid to pause/resume.
 
-**SPT 5.0.0 / EFT 1.3.5.1.48982 only. Preview release; Fika/multiplayer and retail Tarkov are unsupported.** Searches and magazine packing/unpacking require manual restart; examination finishes before pending pause begins; active transit groups may prevent pause; post-raid timestamps remain unadjusted. See README.md and TESTING.md for limits and test coverage.
+All development controls are **off by default**. Existing users should turn off any controls enabled for testing. The separately enabled airdrop helper is Ctrl+Alt+F5 and creates a real airdrop request without consuming a flare; use only on disposable test profiles.
 
-MIT licensed. Sledge directed requirements and performed in-game testing. ChatGPT wrote/revised code and assisted debugging.
+Preview release. Fika/multiplayer and retail Tarkov are unsupported. Searches and packing require manual restart; examination finishes before pending pause begins; active transit groups may prevent pausing; post-raid timestamps remain unadjusted. Native physics inlining warnings remain. One weapon-animation UtilityOperationEvent error occurred during the airdrop test; its cause is unconfirmed. See README.md and TESTING.md for coverage and limits.
+
+MIT licensed. Sledge directed requirements and performed in-game tests. ChatGPT wrote/revised code and assisted debugging.

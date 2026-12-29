@@ -1,5 +1,16 @@
 # Changes
 
+## 0.9.17
+- Pause the local airdrop scheduler using its native timer pause API, preserving pending drop deadlines.
+- Guard client/server plane and crate updates during pause.
+- Resolve the separate local server scheduler on ClientSynchronizableObjectLogicProcessor.
+- Add a separately enabled, off-by-default Ctrl+Alt+F5 airdrop test request.
+- Airdrop tests passed on SPT 5.0.1; see TESTING.md for measured timer readings and coverage.
+- Short sleep/wake tests passed, including crossing a shortened raid deadline. No sleep-specific fix is claimed; the original long/repeated-sleep MIA report remains unresolved.
+- Thanks to richard_blonski for reporting the airdrop and sleep issues.
+- Private candidates 0.9.14-0.9.16 were not public releases.
+
+
 ## 0.9.13
 - Fix day/night time jumping forward after a pause by holding raid/sky world-time calculations and rebasing their real-time origins before resume.
 - Preserve the existing time factors and calendar configuration.
@@ -23,4 +34,5 @@
 Earlier previews added clocks, health/effect guards, AI/simulation freeze,
 door coroutine handling, search/ammo cancellation, UI blocking, examination
 pending mode, configurable keybinding and disabled-by-default test controls.
+
 
