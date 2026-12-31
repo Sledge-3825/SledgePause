@@ -16,6 +16,8 @@ using NativeNullableDate = Il2CppSystem.Nullable<Il2CppSystem.DateTime>;
 
 namespace SledgePause;
 
+public enum PauseBannerPosition { TopCenter, Center, BottomCenter, Custom }
+
 // The airdrop scheduler uses Timer.Time (realtimeSinceStartup), independently
 // of Unity timeScale. Use that timer's native pause/resume API so its existing
 // random/flare deadlines retain their remaining duration, not a fresh schedule.
@@ -236,7 +238,7 @@ internal static class WorldTimeCalculatePausePatch
     }
 }
 
-[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.17")]
+[BepInPlugin("com.sledge.pause", "Sledge Pause", "0.9.18")]
 [BepInDependency("com.sptushonka.core")]
 public sealed class Plugin : BasePlugin
 {
@@ -245,16 +247,24 @@ public sealed class Plugin : BasePlugin
     internal static ConfigEntry<bool> EnableDiagnostics = null!;
     internal static ConfigEntry<bool> EnableTestShortcuts = null!;
     internal static ConfigEntry<bool> EnableAirdropTest = null!;
+    internal static ConfigEntry<PauseBannerPosition> BannerPosition = null!;
+    internal static ConfigEntry<float> BannerHorizontal = null!;
+    internal static ConfigEntry<float> BannerVertical = null!;
+    internal static ConfigEntry<bool> MuteWhilePaused = null!;
     public override void Load()
     {
         Diagnostics = Log;
         PauseKey = Config.Bind("Controls", "Pause key", KeyCode.F9, "Toggle pause during a local solo raid.");
+        BannerPosition = Config.Bind("Display", "Pause banner position", PauseBannerPosition.TopCenter, "Position of PAUSED and PAUSE PENDING banners. Custom uses the horizontal/vertical percentage settings. Changes apply immediately.");
+        BannerHorizontal = Config.Bind("Display", "Custom horizontal percent", 50f, new ConfigDescription("Custom banner center: 0 = left, 50 = center, 100 = right. Kept within screen edges.", new AcceptableValueRange<float>(0f, 100f)));
+        BannerVertical = Config.Bind("Display", "Custom vertical percent", 50f, new ConfigDescription("Custom banner center: 0 = top, 50 = center, 100 = bottom. Kept within screen edges.", new AcceptableValueRange<float>(0f, 100f)));
+        MuteWhilePaused = Config.Bind("Audio", "Mute audio while paused", false, "Mute this game's Unity listener only while PAUSED, restoring its captured volume on resume. Does not mute during PAUSE PENDING or change Windows/other-app volume. Can be toggled during pause.");
         EnableDiagnostics = Config.Bind("Development", "Enable diagnostics", false, "Enable F10 snapshots and detailed health/effect logs.");
         EnableTestShortcuts = Config.Bind("Development", "Enable test shortcuts", false, "TEST PROFILES ONLY: Left Ctrl+Left Alt+F6 healing, F7 bleeding, F8 shorten raid. Disabled by default.");
         EnableAirdropTest = Config.Bind("Development", "Enable airdrop test shortcut", false, "TEST PROFILES ONLY: Left Ctrl+Left Alt+F5 requests one airdrop via the native flare handler, without consuming a flare. One request per raid. Disabled by default.");
         new Harmony("com.sledge.pause").PatchAll();
         RaidProbe.Active = AddComponent<RaidProbe>();
-        Log.LogInfo($"Sledge Pause 0.9.17 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
+        Log.LogInfo($"Sledge Pause 0.9.18 preview loaded. Pause key: {PauseKey.Value}. Test shortcuts enabled: {EnableTestShortcuts.Value}.");
     }
 }
 
@@ -279,6 +289,9 @@ public sealed class RaidProbe : MonoBehaviour
     private readonly HashSet<IntPtr> airdropTestWorlds = new();
     private string airdropTestNotice = "";
     private float airdropTestNoticeUntil;
+    private bool ownsAudioMute;
+    private bool audioFailed;
+    private float previousListenerVolume;
     internal static bool IsPaused { get; private set; }
     private readonly List<(TimerPanel panel, NativeDate deadline)> displays = new();
     public RaidProbe(IntPtr pointer) : base(pointer) { }
@@ -300,6 +313,7 @@ public sealed class RaidProbe : MonoBehaviour
                 else
                     ShiftClock();
             }
+            SyncPauseAudio();
             if (Plugin.EnableAirdropTest.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F5)) RequestTestAirdrop();
             if (Plugin.EnableTestShortcuts.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F8)) ShortenTestRaid();
             if (Plugin.EnableTestShortcuts.Value && Input.GetKey(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftAlt) && Input.GetKeyDown(KeyCode.F7)) ApplyTestBleed();
@@ -313,6 +327,7 @@ public sealed class RaidProbe : MonoBehaviour
         catch (Exception ex)
         {
             // Restore simulation even if reading or shifting the native clock fails.
+            RestorePauseAudio();
             if (paused) { AirdropPause.Release(); WorldTimePause.Release(); RestoreThrowables(); RestoreSimulationAverage(); Time.timeScale = previousScale; paused = false; IsPaused = false; pauseWatch.Stop(); }
             Plugin.Diagnostics.LogError($"[Pause] Failed; simulation restored: {ex}");
         }
@@ -385,6 +400,7 @@ public sealed class RaidProbe : MonoBehaviour
         pauseWatch.Restart();
         paused = true; IsPaused = true;
         Time.timeScale = 0;
+        SyncPauseAudio();
         foreach (var throwable in UnityEngine.Object.FindObjectsOfType<Throwable>(true))
             FreezeThrowable(throwable);
         if (Plugin.EnableDiagnostics.Value) Plugin.Diagnostics.LogInfo($"[GrenadePause] Captured {frozenThrowables.Count} active throwable rigidbodies.");
@@ -519,6 +535,7 @@ public sealed class RaidProbe : MonoBehaviour
         try { if (game != null && game.InRaid) ShiftClock(); }
         finally
         {
+            RestorePauseAudio();
             AirdropPause.Release(); WorldTimePause.Release();
             RestoreThrowables();
             RestoreSimulationAverage();
@@ -711,29 +728,85 @@ public sealed class RaidProbe : MonoBehaviour
             if (Plugin.EnableDiagnostics.Value) Plugin.Diagnostics.LogInfo($"[Probe] startPresent={clock._start?.HasValue}, endPresent={clock._escape?.HasValue}, startTicks={clock._start?.Value.Ticks}, endTicks={clock._escape?.Value.Ticks}");
     }
 
+    private void SyncPauseAudio()
+    {
+        if (!paused || !Plugin.MuteWhilePaused.Value)
+        {
+            RestorePauseAudio();
+            return;
+        }
+        if (audioFailed) return;
+        try
+        {
+            if (!ownsAudioMute)
+            {
+                previousListenerVolume = AudioListener.volume;
+                // Record ownership before the write so cleanup can recover
+                // even if a native property setter throws after applying it.
+                ownsAudioMute = true;
+                Plugin.Diagnostics.LogInfo($"[PauseAudio] Muting game listener; saved volume={previousListenerVolume:F3}.");
+            }
+            AudioListener.volume = 0f;
+        }
+        catch (Exception ex)
+        {
+            audioFailed = true;
+            RestorePauseAudio();
+            Plugin.Diagnostics.LogError($"[PauseAudio] Optional muting disabled after error: {ex}");
+        }
+    }
+
+    private void RestorePauseAudio()
+    {
+        if (!ownsAudioMute) return;
+        try
+        {
+            AudioListener.volume = previousListenerVolume;
+            ownsAudioMute = false;
+            Plugin.Diagnostics.LogInfo($"[PauseAudio] Restored game listener volume={previousListenerVolume:F3}.");
+        }
+        catch (Exception ex)
+        {
+            // Leave ownership set so the next update/cleanup retries. Never
+            // allow an optional audio failure to interrupt simulation cleanup.
+            audioFailed = true;
+            Plugin.Diagnostics.LogError($"[PauseAudio] Volume restore failed: {ex}");
+        }
+    }
+
+    private static Rect BannerRect(float requestedWidth, float requestedHeight)
+    {
+        var screenWidth = Math.Max(1f, Screen.width);
+        var screenHeight = Math.Max(1f, Screen.height);
+        var width = Math.Min(requestedWidth, screenWidth);
+        var height = Math.Min(requestedHeight, screenHeight);
+        var x = (screenWidth - width) / 2f;
+        var y = Plugin.BannerPosition.Value switch
+        {
+            PauseBannerPosition.Center => (screenHeight - height) / 2f,
+            PauseBannerPosition.BottomCenter => screenHeight - height - 35f,
+            PauseBannerPosition.Custom => screenHeight * SafePercent(Plugin.BannerVertical.Value) - height / 2f,
+            _ => 35f
+        };
+        if (Plugin.BannerPosition.Value == PauseBannerPosition.Custom)
+            x = screenWidth * SafePercent(Plugin.BannerHorizontal.Value) - width / 2f;
+        return new Rect(Math.Clamp(x, 0f, screenWidth - width), Math.Clamp(y, 0f, screenHeight - height), width, height);
+    }
+
+    private static float SafePercent(float value) => float.IsFinite(value) ? Math.Clamp(value, 0f, 100f) / 100f : 0.5f;
+
     private bool overlayFailed;
     public void OnGUI()
     {
         if (overlayFailed) return;
-        if (Time.realtimeSinceStartup < airdropTestNoticeUntil)
-        {
-            try { GUI.Box(new Rect((Screen.width - 650) / 2f, 125, 650, 55), airdropTestNotice); }
-            catch (Exception ex)
-            {
-                overlayFailed = true;
-                Plugin.Diagnostics.LogError($"[Overlay] Test notice disabled: {ex}");
-                return;
-            }
-        }
-        if (pausePending)
-        {
-            GUI.Box(new Rect((Screen.width - 420) / 2f, 35, 420, 80), $"PAUSE PENDING — finishing examination\nGameplay is still running\n{Plugin.PauseKey.Value} to cancel");
-            return;
-        }
-        if (!paused) return;
         try
         {
-            GUI.Box(new Rect((Screen.width - 300) / 2f, 35, 300, 65), $"PAUSED\n{Plugin.PauseKey.Value} to resume | Preview build");
+            if (Time.realtimeSinceStartup < airdropTestNoticeUntil)
+                GUI.Box(new Rect((Screen.width - 650) / 2f, 125, 650, 55), airdropTestNotice);
+            if (pausePending)
+                GUI.Box(BannerRect(420, 80), $"PAUSE PENDING - finishing examination\nGameplay is still running\n{Plugin.PauseKey.Value} to cancel");
+            else if (paused)
+                GUI.Box(BannerRect(300, 65), $"PAUSED\n{Plugin.PauseKey.Value} to resume | Preview build");
         }
         catch (Exception ex)
         {
@@ -744,8 +817,12 @@ public sealed class RaidProbe : MonoBehaviour
 
     public void OnDestroy()
     {
-        if (paused) Resume("Component destroyed");
-        ApplyPendingMotion();
+        try
+        {
+            if (paused) Resume("Component destroyed");
+            ApplyPendingMotion();
+        }
+        finally { RestorePauseAudio(); }
     }
 }
 
@@ -964,6 +1041,7 @@ internal static class PhysicsSimulationPausePatch
         return false;
     }
 }
+
 
 
 

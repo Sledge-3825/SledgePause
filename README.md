@@ -1,12 +1,14 @@
-# Sledge Pause 0.9.13 — Preview
+# Sledge Pause 0.9.18 - Preview
 
 A local solo pause plugin for **SPT 5.0.1 / EFT 1.3.5.1.48982** (current release tested on SPT 5.0.1; earlier releases tested on 5.0.0).
 Other game versions and multiplayer/Fika are unsupported. Never install into
 retail Tarkov. Keep profile backups while testing this preview.
 
+Banner positioning and optional pause muting passed the reported in-game checks. See TESTING.md for the evidence and remaining limits.
+
 ## Install or update
 
-1. Download `SledgePause-0.9.17-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
+1. Download `SledgePause-0.9.18-preview.zip` from [Releases](https://github.com/Sledge-3825/SledgePause/releases), then close SPT (game, launcher and server).
 2. Merge the package's `BepInEx` folder into the SPT game folder.
 3. Replace `BepInEx/plugins/SledgePause/SledgePause.dll` when prompted.
 4. Keep only one installed copy. Source code is available in this repository; the install ZIP contains the plugin and documentation.
@@ -46,6 +48,17 @@ Keep test shortcuts OFF outside disposable test profiles. When explicitly
 enabled, Left Ctrl + Left Alt + F6 requests timed healing, F7 applies a light
 bleed, and F8 shortens the current raid to about 90 seconds. A separate airdrop test option enables Left Ctrl + Left Alt + F5 to request one real airdrop per raid without consuming a flare. It uses the accepted-flare scheduler path; it does not add an inventory item. These change gameplay and are disabled by default.
 
+## Banner and audio settings (0.9.18 candidate)
+
+Open your configured mod-settings key (F12 on the test installation), then Sledge Pause.
+
+- Display > Pause banner position: TopCenter (existing default), Center, BottomCenter, or Custom.
+- Custom horizontal/vertical percent: choose the banner's center in screen percentages, 0-100; defaults 50/50. Used only in Custom mode. Banners are clamped inside screen bounds, including after a resolution change.
+- The position applies to both PAUSED and PAUSE PENDING. Changes apply immediately.
+- Audio > Mute audio while paused: false by default. When enabled, sets this game's Unity AudioListener volume to zero during PAUSED, restores the saved listener volume on resume, and supports toggling on/off while paused. It does not mute PAUSE PENDING, change Windows volume, or control audio in other applications.
+- Muting silences audio; it does not suspend sound playback timelines or separately pause DSP effects. A crash or forced process kill cannot run cleanup, although the setting changes are limited to the current game process.
+- Resume, component destruction, raid-end detection, and pause-error cleanup attempt to restore the captured listener volume. Cross-mod audio compatibility and every raid-end/error path need runtime testing.
+
 ## What pauses
 
 The plugin combines simulation-time control, health/effect guards, inventory
@@ -58,6 +71,7 @@ Version 0.9.17 also pauses the local airdrop scheduling timer and guards plane/c
 ## Known limitations
 
 - PC sleep/wake: short tests passed, including a pause longer than a shortened raid's remaining time. A user's repeated-sleep/roughly-two-hour MIA report has not been reproduced or resolved. Do not treat these tests as a guarantee for every sleep/hibernate/power configuration.
+- Shutdown in the 0.9.18 test session logged player-destruction/voice/animation errors; their relationship to the mod is unconfirmed. Audio restoration was recorded during component destruction.
 - One weapon UtilityOperationEvent error occurred in the airdrop test session; its relationship to pause is unconfirmed.
 - Post-raid/event timestamps can include paused wall time and are unadjusted.
 - Examination completes before pause begins; it is not suspended midway.
@@ -98,6 +112,8 @@ Licensed under the [MIT License](LICENSE). This covers the original mod code, no
 ## Bug reports
 
 Open an issue with your game/mod versions, map, reproduction steps, expected/actual behaviour and relevant log excerpts. Review logs for personal details before sharing. Do not upload profiles, credentials or game binaries.
+
+
 
 
 

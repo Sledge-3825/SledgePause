@@ -1,5 +1,15 @@
 # Changes
 
+## 0.9.18
+- Add configurable TopCenter, Center, BottomCenter and Custom banner placement, including pending-pause banners and screen-bound clamping.
+- Preserve top-center placement by default.
+- Add optional game-listener muting during pause, off by default, with captured-volume restoration on resume/cleanup.
+- Support live placement and mute-setting changes while paused.
+- Add UnityEngine.AudioModule as a local compile reference only; no game dependencies redistributed.
+- Requests from Ptozzo (placement) and cb12312 (optional muting).
+- User reported banner positioning, muting, live toggling and resume restoration passed; log confirms 1.000 listener-volume restoration on resume and component destruction. See TESTING.md for limitations.
+
+
 ## 0.9.17
 - Pause the local airdrop scheduler using its native timer pause API, preserving pending drop deadlines.
 - Guard client/server plane and crate updates during pause.
@@ -34,5 +44,7 @@
 Earlier previews added clocks, health/effect guards, AI/simulation freeze,
 door coroutine handling, search/ammo cancellation, UI blocking, examination
 pending mode, configurable keybinding and disabled-by-default test controls.
+
+
 
 

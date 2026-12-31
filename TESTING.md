@@ -61,3 +61,13 @@ acknowledged in README.md and deliberately not suppressed.
 - Accelerated expiry test: helper shortened the raid to about 90 seconds, then the pause lasted 465.36 seconds. User reported normal behavior on resume. No Error/Fatal entries in that session.
 - These are limited, user-reported sleep tests supported by pause logs, not a complete operating-system power-state trace. Repeated sleep/wake over roughly two hours, hibernation, other hardware and server-disconnect cases remain unverified.
 - No sleep-specific code change was made. The original community MIA report was not reproduced and remains unresolved.
+
+## 0.9.18 banner/audio checks
+- Compiles against the matching installed libraries with zero compiler warnings/errors; Plugin.cs is identical to the user-tested candidate.
+- User reported banner positioning and optional muting worked, then confirmed live toggling while paused and sound restoration on resume.
+- Saved configuration showed Center positioning. Every custom coordinate, pending-pause placement, resolution change and banner preset was not individually evidenced; do not infer exhaustive coverage from the reported pass.
+- Log shows saved listener volume 1.000, restoration to 1.000 during live toggling, re-muting, restoration before normal resumes (107.42 and 2.16-second pauses), and restoration on Component destroyed (16.71-second pause).
+- No PauseAudio or Overlay error entries in the inspected session. Existing native physics inlining warnings remain.
+- Following browser-process termination/game shutdown, Unity recorded player-destruction animation/voice NullReference errors. Relationship to the mod is unconfirmed; this session is not described as error-free. Component-destruction resume and audio restoration were recorded after those entries.
+- Muting is off by default. A prior zero/non-default listener volume, cross-mod audio behavior, pending-pause audio, other power/exit/error paths and exhaustive earlier gameplay regressions were not separately verified for this change.
+- The code changes only the game process's Unity listener volume; it does not access system/other-app volume. Runtime audio tests are user reports, not captured audio recordings.
